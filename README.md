@@ -1,5 +1,7 @@
 # qmaodv-ns348 — re-evaluating QMAODV for UAV networks on ns-3.48
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25718320.svg)](https://doi.org/10.5281/zenodo.25718320)
+
 Code, scripts and per-run results of the paper
 
 > T.-H. Le, "Re-Evaluating the Multipath Routing Protocol QMAODV for UAV Networks on ns-3.48: Analysis of
@@ -101,4 +103,7 @@ git checkout src/aomdv/model/aomdv-routing-protocol.cc
 ## Licence and citation
 
 GPL-2.0-only (see `LICENSE`), as ns-3. If you use this code or data, please cite the paper above and the
-software archive (see `CITATION.cff`).
+software archive:
+
+> T.-H. Le, "qmaodv-ns348: Re-evaluating the multipath routing protocol QMAODV for UAV networks on ns-3.48,"
+> version 1.0.1, Zenodo, 2026. doi: [10.5281/zenodo.25718320](https://doi.org/10.5281/zenodo.25718320)

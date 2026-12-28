@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this software or its data, please cite it as below."
 title: "qmaodv-ns348: re-evaluating the multipath routing protocol QMAODV for UAV networks on ns-3.48"
-version: 1.0.0
+version: 1.0.1
 date-released: 2026-12-28
 authors:
   - family-names: Le
@@ -9,6 +9,7 @@ authors:
     affiliation: "Industrial University of Ho Chi Minh City, Quang Ngai Campus"
     email: letronghien@iuh.edu.vn
 license: GPL-2.0-only
+doi: 10.5281/zenodo.25718320
 repository-code: "https://github.com/Letronghien/qmaodv-ns348"
 keywords:
   - FANET
