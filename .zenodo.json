@@ -1,0 +1,11 @@
+{
+  "title": "qmaodv-ns348: re-evaluating the multipath routing protocol QMAODV for UAV networks on ns-3.48",
+  "upload_type": "software",
+  "description": "Code, experiment and analysis scripts, and per-run results (9,400 seed-paired ns-3.48 simulation runs) of the paper \"Re-Evaluating the Multipath Routing Protocol QMAODV for UAV Networks on ns-3.48: Analysis of the Learning Mechanism and Performance Limits\" (T.-H. Le, submitted to the Journal of Communications).",
+  "creators": [
+    {"name": "Le, Trong-Hien", "affiliation": "Industrial University of Ho Chi Minh City, Quang Ngai Campus"}
+  ],
+  "license": "GPL-2.0-only",
+  "keywords": ["FANET", "multipath routing", "Q-learning", "QMAODV", "AOMDV", "ns-3", "reproducibility"],
+  "version": "1.0.0"
+}

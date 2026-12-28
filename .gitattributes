@@ -1,0 +1,5 @@
+# repo is edited on Windows (VS Code) and run on Linux (VM): keep LF everywhere
+* text=auto eol=lf
+*.pdf binary
+*.png binary
+*.patch text eol=lf

@@ -1,0 +1,8 @@
+# ns-3 trees, builds and raw results live outside the repository (~/qmaodv-work)
+ns-3*/
+build/
+cmake-cache/
+results/
+__pycache__/
+*.pyc
+.vscode/

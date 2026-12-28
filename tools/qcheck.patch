@@ -1,0 +1,209 @@
+--- a/src/aomdv/model/aomdv-routing-protocol.cc
++++ b/src/aomdv/model/aomdv-routing-protocol.cc
+@@ -40,6 +40,9 @@
+ #include <cmath>
+ #include <set>
+ #include <cstring>
++#include <cstdio>
++#include <cstdlib>
++#include <iostream>
+ #include <limits>
+ 
+ #undef NS_LOG_APPEND_CONTEXT
+@@ -54,6 +57,68 @@
+ 
+ NS_LOG_COMPONENT_DEFINE("AomdvRoutingProtocol");
+ 
++// QCHECK (QMAODV re-evaluation, check V3): read-only checks of the QMAODV learning path, enabled by the
++// environment variable QCHECK=1 (optional QCHECK_TRACE=<file>, QCHECK_MAX=<updates to trace>).
++// Nothing here changes a routing decision, a random draw or a Q value.
++namespace
++{
++struct QCheck
++{
++    bool init = false, on = false;
++    std::FILE* trace = nullptr;
++    uint64_t maxTrace = 20000, traced = 0;
++    uint64_t decisions = 0, explore = 0, greedy = 0, greedyNotMinHc = 0, greedyMostUpdated = 0;
++    double greedyPickTx = 0;
++    uint64_t fb = 0, fbAck = 0, fbDrop = 0, fbSingle = 0, fbNoRoute = 0, fbNoPath = 0, fbStale = 0, fbBornMismatch = 0;
++    uint64_t dropReason[8] = {0, 0, 0, 0, 0, 0, 0, 0};
++    double dropDelay[8] = {0, 0, 0, 0, 0, 0, 0, 0}, dropReward[8] = {0, 0, 0, 0, 0, 0, 0, 0};
++    int lastReason = -1;
++    uint64_t ctrlTagged = 0;
++} g_qc;
++
++void
++QCheckPrint()
++{
++    if (!g_qc.on)
++        return;
++    std::cout << "# QCHECK decisions=" << g_qc.decisions << " explore=" << g_qc.explore << " greedy=" << g_qc.greedy
++              << " greedyNotMinHc=" << g_qc.greedyNotMinHc << " greedyMostUpdated=" << g_qc.greedyMostUpdated
++              << " greedyPickTxMean=" << (g_qc.greedy ? g_qc.greedyPickTx / g_qc.greedy : 0.0) << " fb=" << g_qc.fb
++              << " fbAck=" << g_qc.fbAck << " fbDrop=" << g_qc.fbDrop << " fbNoRoute=" << g_qc.fbNoRoute
++              << " fbNoPath=" << g_qc.fbNoPath << " fbStale=" << g_qc.fbStale << " fbBornMismatch=" << g_qc.fbBornMismatch
++              << " ctrlTagged=" << g_qc.ctrlTagged;
++    for (int i = 0; i < 8; ++i)
++        if (g_qc.dropReason[i])
++            std::cout << " drop" << i << "=" << g_qc.dropReason[i] << "/delayMs=" << 1e3 * g_qc.dropDelay[i] / g_qc.dropReason[i]
++                      << "/r=" << g_qc.dropReward[i] / g_qc.dropReason[i];
++    std::cout << std::endl;
++    if (g_qc.trace)
++        std::fclose(g_qc.trace);
++}
++
++void
++QCheckInit()
++{
++    if (g_qc.init)
++        return;
++    g_qc.init = true;
++    const char* e = std::getenv("QCHECK");
++    g_qc.on = e && std::atoi(e) > 0;
++    if (!g_qc.on)
++        return;
++    if (const char* m = std::getenv("QCHECK_MAX"))
++        g_qc.maxTrace = std::strtoull(m, nullptr, 10);
++    if (const char* f = std::getenv("QCHECK_TRACE"))
++    {
++        g_qc.trace = std::fopen(f, "w");
++        if (g_qc.trace)
++            std::fprintf(g_qc.trace, "t,dst,nh,acked,reason,delay,w1,w2,tau,alpha,gamma,r,maxQ,qBefore,qAfter,txBefore\n");
++    }
++    Simulator::ScheduleDestroy(&QCheckPrint);
++}
++} // namespace
++
++
+ namespace aomdv
+ {
+ NS_OBJECT_ENSURE_REGISTERED(RoutingProtocol);
+@@ -1028,7 +1093,9 @@
+     E4MacOutcome(mpdu, false);
+     if (LearningPaths())
+     {
++        g_qc.lastReason = int(reason);
+         QFeedback(mpdu, false);
++        g_qc.lastReason = -1;
+     }
+     m_nb.GetTxErrorCallback()(mpdu->GetHeader());
+ }
+@@ -2407,10 +2474,12 @@
+         if (!m_pathRv)
+             m_pathRv = CreateObject<UniformRandomVariable>();
+         const double eps = m_epsilon;
++        bool qcExplored = false;
+         if (m_pathRv->GetValue(0.0, 1.0) < eps)
+         {
+             pick = idx[std::min<size_t>(idx.size() - 1, size_t(m_pathRv->GetValue(0.0, double(idx.size()))))];
+             ++s_qExplore;
++            qcExplored = true;
+         }
+         else
+         {
+@@ -2428,6 +2497,30 @@
+         ++s_selTotal;
+         if (pick != 0)
+             ++s_selNonHead;
++        QCheckInit();
++        if (g_qc.on)
++        {
++            ++g_qc.decisions;
++            if (qcExplored)
++                ++g_qc.explore;
++            else
++            {
++                ++g_qc.greedy;
++                uint16_t minHc = 0xffff;
++                uint32_t maxTx = 0;
++                for (size_t i : idx)
++                {
++                    minHc = std::min(minHc, paths[i].hopCount);
++                    maxTx = std::max(maxTx, m_q[{dst.Get(), paths[i].nextHop.Get()}].tx);
++                }
++                const uint32_t pickTx = m_q[{dst.Get(), paths[pick].nextHop.Get()}].tx;
++                if (paths[pick].hopCount > minHc)
++                    ++g_qc.greedyNotMinHc;
++                if (pickTx == maxTx)
++                    ++g_qc.greedyMostUpdated;
++                g_qc.greedyPickTx += pickTx;
++            }
++        }
+     }
+     AomdvPath* p = rt.PathAt(pick);
+     p->expire = now + m_activeRouteTimeout;
+@@ -2460,6 +2553,13 @@
+     QChoiceTag t;
+     if (!mpdu->GetPacket()->PeekPacketTag(t))
+         return;
++    QCheckInit();
++    if (g_qc.on)
++    {
++        AomdvCtrlTag ct;
++        if (mpdu->GetPacket()->PeekPacketTag(ct))
++            ++g_qc.ctrlTagged;
++    }
+     const double delay = std::max(0.0, (Simulator::Now() - t.m_t).GetSeconds());
+     auto it = m_q.find({t.m_dst.Get(), t.m_nh.Get()});
+     if (it == m_q.end())
+@@ -2469,19 +2569,59 @@
+     // max_a' Q(dst, a') over the valid paths of this node (QMAODV: the node's own table)
+     double maxQ = 0.0;
+     RoutingTableEntry rt;
++    QCheckInit();
++    bool qcRoute = false, qcPath = false, qcStale = false, qcBorn = false;
+     if (m_routingTable.LookupRoute(t.m_dst, rt))
+     {
++        qcRoute = true;
+         for (const auto& p : rt.GetPaths())
+         {
+             auto q = m_q.find({t.m_dst.Get(), p.nextHop.Get()});
+             if (q != m_q.end() && q->second.born == p.born)
+                 maxQ = std::max(maxQ, q->second.q);
++            if (p.nextHop == t.m_nh)
++            {
++                qcPath = true;
++                qcStale = p.born > t.m_t;            // frame sent before this path generation was inserted
++                qcBorn = it->second.born != p.born; // entry not (yet) reset to this generation
++            }
+         }
+     }
+     QEntry& e = it->second;
++    const double qcBefore = e.q;
++    const uint32_t qcTx = e.tx;
+     e.q = (1.0 - m_alpha) * e.q + m_alpha * (r + m_gamma * maxQ);
+     ++e.tx;
+     ++s_qUpd;
++    if (g_qc.on)
++    {
++        ++g_qc.fb;
++        if (acked)
++            ++g_qc.fbAck;
++        else
++        {
++            ++g_qc.fbDrop;
++            const int k = g_qc.lastReason >= 0 && g_qc.lastReason < 8 ? g_qc.lastReason : 7;
++            ++g_qc.dropReason[k];
++            g_qc.dropDelay[k] += delay;
++            g_qc.dropReward[k] += r;
++        }
++        if (!qcRoute)
++            ++g_qc.fbNoRoute;
++        else if (!qcPath)
++            ++g_qc.fbNoPath;
++        if (qcStale)
++            ++g_qc.fbStale;
++        if (qcBorn)
++            ++g_qc.fbBornMismatch;
++        if (g_qc.trace && g_qc.traced < g_qc.maxTrace)
++        {
++            ++g_qc.traced;
++            std::fprintf(g_qc.trace, "%.9f,%u,%u,%d,%d,%.9f,%.6f,%.6f,%.9f,%.6f,%.6f,%.12f,%.12f,%.12f,%.12f,%u\n",
++                         Simulator::Now().GetSeconds(), t.m_dst.Get(), t.m_nh.Get(), int(acked), g_qc.lastReason, delay,
++                         m_w1, m_w2, m_delayRef, m_alpha, m_gamma, r, maxQ, qcBefore, e.q, qcTx);
++        }
++    }
+ }
+ 
+ void
